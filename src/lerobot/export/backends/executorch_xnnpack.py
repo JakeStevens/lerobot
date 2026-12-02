@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -34,9 +35,19 @@ class ExecuTorchXNNPACKConfig(ExecuTorchConfig):
 
     device = "cpu"
 
-    def compile(self, program: ExportedProgram, path: Path) -> None:
+    def compile(
+        self, program: ExportedProgram, path: Path, compile_options: Mapping[str, bool] | None = None
+    ) -> None:
         """Lower `program` to XNNPACK and save it as an ExecuTorch program."""
-        from executorch.backends.xnnpack.partition.xnnpack_partitioner import XnnpackPartitioner
+        from executorch.backends import xnnpack
 
+        # Older wheels can run the original convolution on the portable CPU backend.
+        patch_pass = getattr(xnnpack, "FlatPatchConv3d", None)
+        use_patch_pass = compile_options and compile_options.get("flat_patch_conv3d")
         # Without the flag XNNPACK leaves every bfloat16 op, linear layers too, to ExecuTorch's portable kernels.
-        lower(program, XnnpackPartitioner(enable_bf16=True), path)
+        lower(
+            program,
+            xnnpack.XnnpackPartitioner(enable_bf16=True),
+            path,
+            transform_passes=[patch_pass()] if use_patch_pass and patch_pass is not None else None,
+        )

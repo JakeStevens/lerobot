@@ -31,6 +31,7 @@ from torch import Tensor, nn
 
 from lerobot.bundle.manifest import NOISE, ProgramRun
 from lerobot.export.backends.executorch_tensorrt import ExecuTorchTensorRTConfig
+from lerobot.export.backends.executorch_xnnpack import ExecuTorchXNNPACKConfig
 from lerobot.export.recipe import (
     BFLOAT16_STEPS_TOLERANCE,
     ChainRecipe,
@@ -346,8 +347,14 @@ class G05ExportRecipe(ChainRecipe):
         # another, so the parts export on an 8 GB Jetson. With memory to spare, nothing is split.
         tensorrt = isinstance(self.cfg.backend, ExecuTorchTensorRTConfig)
         options = {"enable_resource_partitioning": True} if tensorrt else {}
+        # Only the prefix projects the two cameras' flattened patches.
+        prefix_options = (
+            {"flat_patch_conv3d": True} if isinstance(self.cfg.backend, ExecuTorchXNNPACKConfig) else options
+        )
         cache_names = [f"past_{kind}_{i}" for i in prefix.full_layers for kind in ("key", "value")]
-        yield replace(self._part("prefix", prefix, frame, frame_names, cache_names), compile_options=options)
+        yield replace(
+            self._part("prefix", prefix, frame, frame_names, cache_names), compile_options=prefix_options
+        )
 
         step_inputs = (*cache, self._noise.to(self._device), self._timesteps[0].to(self._device))
         step_names = [*cache_names, "x", "timestep"]

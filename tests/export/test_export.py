@@ -1204,6 +1204,46 @@ def test_executorch_xnnpack_takes_the_linear_layers_of_a_bfloat16_program(tmp_pa
 
 
 @needs_executorch
+@pytest.mark.parametrize(
+    ("opt_in", "hide_pass"),
+    [(True, False), (False, False), (True, True)],
+    ids=["opted_in", "default", "older_wheel"],
+)
+def test_xnnpack_flat_patch_projection(tmp_path, monkeypatch, opt_in, hide_pass):
+    from executorch.backends import xnnpack
+    from executorch.exir._serialize._program import deserialize_pte_binary
+
+    from lerobot.bundle.executorch import ExecuTorchProgram
+    from lerobot.export.backends.executorch_xnnpack import ExecuTorchXNNPACKConfig
+
+    class Projection(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.conv = torch.nn.Conv3d(3, 4, kernel_size=2, stride=2)
+
+        def forward(self, patches):
+            return self.conv(patches.reshape(-1, 3, 2, 2, 2)).flatten(1)
+
+    if hide_pass:
+        monkeypatch.delattr(xnnpack, "FlatPatchConv3d", raising=False)
+    model = Projection().eval()
+    x = torch.randn(5, 24)
+    path = tmp_path / "prefix.pte"
+    with torch.no_grad():
+        options = {"flat_patch_conv3d": True} if opt_in else None
+        ExecuTorchXNNPACKConfig().compile(torch.export.export(model, (x,)), path, compile_options=options)
+        expected = model(x).numpy()
+    (plan,) = deserialize_pte_binary(path.read_bytes()).program.execution_plan
+    if opt_in and hasattr(xnnpack, "FlatPatchConv3d"):
+        assert plan.delegates and not plan.operators
+    else:
+        assert "aten::convolution" in [op.name for op in plan.operators]
+    program = ExecuTorchProgram(path)
+    (actual,) = program(x.numpy())
+    np.testing.assert_allclose(program.to_numpy(actual), expected, rtol=1e-5, atol=1e-6)
+
+
+@needs_executorch
 def test_executorch_xnnpack_resizes_long_wam_frames_to_the_same_pixels(tmp_path):
     from lerobot.bundle.executorch import ExecuTorchProgram
     from lerobot.export.backends.executorch_xnnpack import ExecuTorchXNNPACKConfig

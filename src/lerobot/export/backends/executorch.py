@@ -28,6 +28,7 @@ if TYPE_CHECKING:
     from executorch.backends.cuda.cuda_partitioner import CudaPartitioner
     from executorch.exir import EdgeCompileConfig, ExecutorchBackendConfig, ExecutorchProgramManager
     from executorch.exir.backend.partitioner import Partitioner
+    from executorch.exir.pass_manager import PassType
     from torch import Tensor
     from torch.export import ExportedProgram
 
@@ -67,6 +68,8 @@ def lower(
     path: Path,
     compile_config: EdgeCompileConfig | None = None,
     backend_config: ExecutorchBackendConfig | None = None,
+    *,
+    transform_passes: Sequence[PassType] | None = None,
 ) -> ExecutorchProgramManager:
     """Lower `program` with `partitioner`, what it computes from constants alone folded first, into `path`.
 
@@ -82,6 +85,7 @@ def lower(
     # functional form first. No op is decomposed here.
     compiled = to_edge_transform_and_lower(
         constant_prop_pass(program.run_decompositions({})),
+        transform_passes=transform_passes,
         partitioner=[partitioner],
         compile_config=compile_config,
     ).to_executorch(backend_config)
