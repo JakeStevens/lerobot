@@ -24,6 +24,7 @@ The vision tower runs on the image grid of the export's frames ([`VisionGridReci
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
@@ -31,7 +32,8 @@ import numpy as np
 import torch
 from torch import nn
 
-from lerobot.export.recipe import BFLOAT16_STEPS_TOLERANCE, VisionGridRecipe
+from lerobot.export.backends.executorch_xnnpack import ExecuTorchXNNPACKConfig
+from lerobot.export.recipe import BFLOAT16_STEPS_TOLERANCE, Part, VisionGridRecipe
 from lerobot.policies import PreTrainedPolicy
 from lerobot.processor import EnvTransition, PolicyProcessorPipeline, TransitionKey
 from lerobot.utils.import_utils import _transformers_available
@@ -52,6 +54,13 @@ class EO1ExportRecipe(VisionGridRecipe):
 
     # EO-1 runs ten bfloat16 denoising steps.
     bfloat16_tolerance = BFLOAT16_STEPS_TOLERANCE
+
+    def parts(self) -> Iterator[Part]:
+        """Let XNNPACK lower the Qwen vision tower's per-patch Conv3d to a linear projection."""
+        (model,) = super().parts()
+        if isinstance(self.cfg.backend, ExecuTorchXNNPACKConfig):
+            model.compile_options["flat_patch_conv3d"] = True
+        yield model
 
     def program_preprocessor(self) -> PolicyProcessorPipeline:
         """The saved preprocessor with its processor step wrapped in [`FixedPromptStep`]."""

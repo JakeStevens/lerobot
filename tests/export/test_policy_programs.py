@@ -24,6 +24,7 @@ import torch
 from packaging.version import Version
 
 from lerobot.bundle.manifest import NOISE
+from lerobot.export.backends.executorch_xnnpack import ExecuTorchXNNPACKConfig
 from lerobot.export.recipe import ActionChunkRecipe, random_frame
 from lerobot.utils.constants import OBS_STATE
 
@@ -108,6 +109,17 @@ def make_recipe(request: pytest.FixtureRequest, name: str, **kwargs) -> ActionCh
     recipe = RECIPES[name]
     fixtures = [request.getfixturevalue(fixture) for fixture in recipe.uses]
     return importlib.import_module(recipe.module).make_recipe(*fixtures, **recipe.options, **kwargs)
+
+
+@pytest.mark.dataset
+@pytest.mark.parametrize("xnnpack", [False, True], ids=["other_backend", "xnnpack"])
+def test_eo1_flat_patch_opt_in(request, xnnpack):
+    recipe = make_recipe(request, "eo1")
+    if xnnpack:
+        recipe.cfg.backend = ExecuTorchXNNPACKConfig()
+    (model,) = recipe.parts()
+    assert model.name == "model"
+    assert model.compile_options == ({"flat_patch_conv3d": True} if xnnpack else {})
 
 
 @pytest.mark.parametrize(
